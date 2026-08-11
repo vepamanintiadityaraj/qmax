@@ -1,0 +1,4 @@
+bin/
+qmax-data/
+*.tmp
+*.log

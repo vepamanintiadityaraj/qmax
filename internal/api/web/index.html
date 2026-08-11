@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QMax — Frankenstein Queue</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="toast-stack" aria-live="polite"></div>
+<header>
+  <div class="brand">
+    <span class="logo">Q</span>
+    <div>
+      <h1>QMax</h1>
+      <span class="tagline">delay &middot; priority &middot; FIFO/LIFO &middot; durable</span>
+    </div>
+  </div>
+  <div class="globals" id="globals"></div>
+</header>
+
+<main>
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Queues</h2>
+      <button class="btn primary" id="btn-new-queue">+ New queue</button>
+    </div>
+    <div id="queue-grid" class="grid"></div>
+  </section>
+
+  <section class="panel" id="detail-panel" hidden>
+    <div class="panel-head">
+      <h2 id="detail-title"></h2>
+      <div>
+        <button class="btn danger" id="btn-delete-queue">Delete queue</button>
+        <button class="btn" id="btn-close-detail">Close</button>
+      </div>
+    </div>
+    <div class="detail-cols">
+      <div class="card">
+        <h3>Enqueue</h3>
+        <form id="enqueue-form">
+          <label>Body (JSON)
+            <textarea id="enq-body" rows="4">{"hello": "world"}</textarea>
+          </label>
+          <div class="row">
+            <label>Priority <input type="number" id="enq-priority" value="0"></label>
+            <label>Delay (s) <input type="number" id="enq-delay" value="0" min="0" step="0.5"></label>
+          </div>
+          <button class="btn primary" type="submit">Enqueue</button>
+          <span class="hint" id="enq-result"></span>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Consume</h3>
+        <button class="btn primary" id="btn-dequeue">Dequeue one</button>
+        <div id="leased" class="leased" hidden>
+          <pre id="leased-body"></pre>
+          <div class="row">
+            <button class="btn ok" id="btn-ack">Ack</button>
+            <button class="btn warn" id="btn-nack">Nack</button>
+          </div>
+        </div>
+        <span class="hint" id="deq-result"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Next up <span class="hint">(delivery order, not leased)</span></h3>
+      <table id="peek-table">
+        <thead><tr><th>ID</th><th>Priority</th><th>Seq</th><th>Deliveries</th><th>Body</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Overview</h2>
+      <div class="legend">
+        <span><i class="sw sw-total"></i>ready + delayed + in flight</span>
+        <span><i class="sw sw-ready"></i>ready</span>
+      </div>
+    </div>
+    <canvas id="overview-chart" class="overview-canvas" width="1100" height="160"></canvas>
+  </section>
+
+  <section class="split">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Activity</h2>
+      </div>
+      <ul id="activity-feed" class="feed"></ul>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>How it works</h2></div>
+      <div class="pillbox">
+        <span class="pill">zero dependencies</span>
+        <span class="pill">single binary</span>
+        <span class="pill">WAL + snapshots</span>
+        <span class="pill">group commit</span>
+        <span class="pill">at-least-once</span>
+        <span class="pill">lease &amp; ack</span>
+      </div>
+      <p class="blurb">
+        Every message carries a <b>priority</b>, a <b>visible_at</b> delay gate, and a
+        monotonic <b>seq</b>. Delivery order among visible messages is
+        <code>priority DESC, seq ASC|DESC</code> — FIFO and LIFO are just a tiebreak,
+        not separate engines.
+      </p>
+      <p class="blurb">
+        Dequeue <b>leases</b> rather than deletes: consumers get a
+        <code>lease_token</code> and must ack before the visibility timeout or the
+        message is redelivered. Every mutation is fsynced to a checksummed WAL first —
+        an HTTP 200 means it is already durable on disk.
+      </p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot-brand">
+    <span class="logo small">Q</span>
+    <div>
+      <strong>QMax</strong>
+      <span class="hint">a Frankenstein queue — delay &middot; priority &middot; FIFO/LIFO &middot; durable</span>
+    </div>
+  </div>
+  <div class="foot-links">
+    <span>Go</span>
+    <span>&middot;</span>
+    <span>no CDN</span>
+    <span>&middot;</span>
+    <span>no database</span>
+    <span>&middot;</span>
+    <span id="foot-clock"></span>
+  </div>
+</footer>
+
+<dialog id="new-queue-dialog">
+  <form id="new-queue-form" method="dialog">
+    <h3>Create queue</h3>
+    <label>Name <input id="nq-name" required pattern="[a-zA-Z0-9][a-zA-Z0-9._-]*" placeholder="orders"></label>
+    <label>Ordering
+      <select id="nq-ordering">
+        <option value="fifo">FIFO (priority, then oldest first)</option>
+        <option value="lifo">LIFO (priority, then newest first)</option>
+      </select>
+    </label>
+    <div class="row">
+      <label>Visibility timeout (s) <input type="number" id="nq-vis" value="30" min="1"></label>
+      <label>Max deliveries (0 = ∞) <input type="number" id="nq-max" value="0" min="0"></label>
+    </div>
+    <div class="row right">
+      <button class="btn" value="cancel">Cancel</button>
+      <button class="btn primary" id="nq-submit" value="default">Create</button>
+    </div>
+    <span class="hint error" id="nq-error"></span>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
