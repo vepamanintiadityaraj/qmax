@@ -34,6 +34,14 @@ run` again — nothing acknowledged is lost.
 
 ![QMax dashboard](docs/dashboard.png)
 
+### Accessing the dashboard
+
+The broker serves the dashboard itself — there is nothing extra to install
+or run. Start the broker and open **http://localhost:8080** in a browser
+(if you changed the port with `-addr`, use that port instead). From there
+you can watch live queue depths, rates and sparklines, peek at messages
+without leasing them, and enqueue/dequeue/ack interactively.
+
 No `make`? `go run ./cmd/qmax` and `go run ./cmd/demo` work directly.
 
 ## Design lineage
